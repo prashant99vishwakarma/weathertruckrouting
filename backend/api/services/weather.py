@@ -64,31 +64,59 @@ def _parse(loc: dict) -> Series:
     return Series(t0, col("wind_speed_10m"), rain, col("snowfall"))
 
 
+
 def _fetch_chunk(keys: list[tuple[float, float]]) -> list[Series]:
     params = {
         "latitude": ",".join(f"{k[0]}" for k in keys),
         "longitude": ",".join(f"{k[1]}" for k in keys),
         "hourly": HOURLY_VARS,
         "wind_speed_unit": "mph",
-        "precipitation_unit": "inch",  # also converts snowfall to inches
+        "precipitation_unit": "inch",
         "timezone": "GMT",
         "past_days": 1,
         "forecast_days": 7,
     }
+
     last_err = "unknown error"
-    for attempt in range(3):
+
+    for attempt in range(5):
         try:
-            resp = requests.get(settings.OPEN_METEO_URL, params=params, timeout=settings.HTTP_TIMEOUT)
+            resp = requests.get(
+                settings.OPEN_METEO_URL,
+                params=params,
+                timeout=settings.HTTP_TIMEOUT
+            )
+
             if resp.status_code == 200:
                 data = resp.json()
-                return [_parse(loc) for loc in (data if isinstance(data, list) else [data])]
+                return [
+                    _parse(loc)
+                    for loc in (data if isinstance(data, list) else [data])
+                ]
+
             last_err = f"HTTP {resp.status_code}"
-            if resp.status_code < 500 and resp.status_code != 429:
+
+            if resp.status_code == 429:
+                retry_after = resp.headers.get("Retry-After")
+                try:
+                    wait = float(retry_after) if retry_after else 2 ** (attempt + 1)
+                except ValueError:
+                    wait = 2 ** (attempt + 1)
+
+                time.sleep(min(wait, 60))
+                continue
+
+            if resp.status_code < 500:
                 break
+
         except (requests.RequestException, KeyError, ValueError) as exc:
             last_err = str(exc)
-        time.sleep(0.6 * (2 ** attempt))
+
+        if attempt < 4:
+            time.sleep(min(2 ** (attempt + 1), 30))
+
     raise WeatherError(f"Weather provider failed ({last_err})")
+
 
 
 def fetch_series(points: list[tuple[float, float]]) -> list[Series]:
@@ -104,7 +132,7 @@ def fetch_series(points: list[tuple[float, float]]) -> list[Series]:
             missing.append(k)
     chunks = [missing[i:i + CHUNK_SIZE] for i in range(0, len(missing), CHUNK_SIZE)]
     if chunks:
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=1) as pool:
             for chunk, result in zip(chunks, pool.map(_fetch_chunk, chunks)):
                 if len(result) != len(chunk):
                     raise WeatherError("Weather provider returned an unexpected response")
