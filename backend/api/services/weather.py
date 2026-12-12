@@ -132,7 +132,7 @@ def fetch_series(points: list[tuple[float, float]]) -> list[Series]:
             missing.append(k)
     chunks = [missing[i:i + CHUNK_SIZE] for i in range(0, len(missing), CHUNK_SIZE)]
     if chunks:
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        with ThreadPoolExecutor(max_workers=2) as pool:
             for chunk, result in zip(chunks, pool.map(_fetch_chunk, chunks)):
                 if len(result) != len(chunk):
                     raise WeatherError("Weather provider returned an unexpected response")
