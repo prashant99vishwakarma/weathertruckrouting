@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: weather-truck-routing
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: MAPBOX_TOKEN
+        sync: false   # optional; leave empty to use OSRM + Photon

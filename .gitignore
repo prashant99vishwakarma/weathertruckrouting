@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+node_modules/
+frontend/dist/
+backend/frontend_dist/
+.pytest_cache/
